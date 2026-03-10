@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicholasio/tauri-docs/refs/heads/next/packages/tauri-schema/schemas/config.schema.json",
+  "productName": "Vision Presenter",
+  "version": "1.0.0",
+  "identifier": "com.visionpresenter.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "operator",
+        "title": "Vision Presenter",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 700,
+        "center": true,
+        "url": "/"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.ico"
+    ]
+  }
+}

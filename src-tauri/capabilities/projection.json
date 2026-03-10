@@ -1,0 +1,8 @@
+{
+  "identifier": "projection-capability",
+  "windows": ["projection-*", "floating-preview"],
+  "permissions": [
+    "core:default",
+    "core:event:default"
+  ]
+}
