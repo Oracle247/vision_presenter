@@ -18,4 +18,4 @@ export type {
 } from './playlist';
 export type { Slide } from './slide';
 export type { MonitorInfo, DisplayAssignment } from './display';
-export type { BibleVersion, BibleBook, BibleVerse, BibleReference } from './bible';
+export type { BibleVersion, BibleBook, BibleVerse, BibleReference, BibleImportProgress, ParsedBibleData } from './bible';

@@ -4,15 +4,19 @@ import type { LyricsConfig } from '../../types';
 export class LyricsLayer {
   readonly container = new Container();
   private textObject: Text | null = null;
+  private refObject: Text | null = null;
+  private lastConfig: LyricsConfig | null = null;
   private width = 1920;
   private height = 1080;
 
   apply(config: LyricsConfig | null): void {
     if (!config || !config.text) {
       this.container.visible = false;
+      this.lastConfig = null;
       return;
     }
     this.container.visible = true;
+    this.lastConfig = config;
 
     const wrapWidth = this.width - config.padding * 2;
 
@@ -28,16 +32,61 @@ export class LyricsLayer {
     }
 
     this.positionText(config);
+    this.applyReference(config);
   }
 
   resize(w: number, h: number): void {
     this.width = w;
     this.height = h;
-    // Reposition if text exists
-    if (this.textObject && this.textObject.visible) {
-      const style = this.textObject.style as TextStyle;
-      style.wordWrapWidth = this.width - 120; // default padding
+    if (this.textObject && this.lastConfig) {
+      const wrapWidth = this.width - this.lastConfig.padding * 2;
+      this.textObject.style = this.createStyle(this.lastConfig, wrapWidth);
+      this.positionText(this.lastConfig);
+      this.applyReference(this.lastConfig);
     }
+  }
+
+  private applyReference(config: LyricsConfig): void {
+    if (!config.reference) {
+      if (this.refObject) this.refObject.visible = false;
+      return;
+    }
+
+    const refFontSize = Math.round(config.fontSize * 0.45);
+
+    const refStyle = new TextStyle({
+      fontFamily: config.fontFamily,
+      fontSize: refFontSize,
+      fill: config.color,
+      align: 'center',
+      fontStyle: 'italic',
+      ...(config.dropShadow
+        ? {
+            dropShadow: {
+              color: config.shadowColor,
+              blur: config.shadowBlur * 0.6,
+              distance: 2,
+              angle: Math.PI / 4,
+            },
+          }
+        : {}),
+    });
+
+    if (!this.refObject) {
+      this.refObject = new Text({
+        text: config.reference,
+        style: refStyle,
+      });
+      this.refObject.anchor.set(0.5, 1);
+      this.container.addChild(this.refObject);
+    } else {
+      this.refObject.text = config.reference;
+      this.refObject.style = refStyle;
+    }
+
+    this.refObject.visible = true;
+    this.refObject.x = this.width / 2;
+    this.refObject.y = this.height - config.padding * 0.6;
   }
 
   private createStyle(config: LyricsConfig, wrapWidth: number): TextStyle {
@@ -104,6 +153,10 @@ export class LyricsLayer {
     if (this.textObject) {
       this.textObject.destroy();
       this.textObject = null;
+    }
+    if (this.refObject) {
+      this.refObject.destroy();
+      this.refObject = null;
     }
     this.container.destroy({ children: true });
   }

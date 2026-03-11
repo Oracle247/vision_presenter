@@ -39,6 +39,8 @@ export interface LyricsConfig {
   shadowBlur: number;
   verticalAlign: 'top' | 'center' | 'bottom';
   padding: number;
+  /** Optional scripture reference shown below the text (e.g. "John 3:16 (KJV)") */
+  reference?: string;
 }
 
 export interface OverlayConfig {

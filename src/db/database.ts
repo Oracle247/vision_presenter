@@ -133,4 +133,10 @@ const migrations = [
       `CREATE INDEX idx_bible_verses_search ON bible_verses(text)`,
     ],
   },
+  {
+    name: '003_bible_fts',
+    statements: [
+      `CREATE VIRTUAL TABLE IF NOT EXISTS bible_search USING fts5(text, version_id UNINDEXED, book_id UNINDEXED, chapter UNINDEXED, verse UNINDEXED)`,
+    ],
+  },
 ];

@@ -1,8 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 import { useBibleStore } from '../../stores/bibleStore';
 import { usePresentationStore } from '../../stores/presentationStore';
 import { usePlaylistStore } from '../../stores/playlistStore';
 import { BIBLE_BOOKS, getBookById } from '../../data/bibleStructure';
+import { parseBibleXml } from '../../bible/parser/xmlBibleParser';
+import { parseReferenceInput, getBookSuggestions } from '../../bible/reference/referenceParser';
 import type { BibleVerse, BibleBook, LyricsConfig, ResolvedScene } from '../../types';
 
 const defaultLyricsConfig: LyricsConfig = {
@@ -19,6 +23,7 @@ const defaultLyricsConfig: LyricsConfig = {
   padding: 60,
 };
 
+type SearchMode = 'scripture' | 'word';
 type BibleView = 'books' | 'chapters' | 'verses' | 'search';
 
 export function BibleTab() {
@@ -29,11 +34,12 @@ export function BibleTab() {
     searchResults,
     selectedBook,
     selectedChapter,
+    importProgress,
     loadVersions,
     setActiveVersion,
-    addVersion,
     loadChapter,
     searchVerses,
+    importBible,
     setSelectedBook,
     clearSearch,
   } = useBibleStore();
@@ -42,11 +48,11 @@ export function BibleTab() {
   const { addItem, activePlaylist } = usePlaylistStore();
 
   const [view, setView] = useState<BibleView>('books');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<SearchMode>('scripture');
+  const [searchInput, setSearchInput] = useState('');
   const [selectedVerses, setSelectedVerses] = useState<Set<number>>(new Set());
-  const [showAddVersion, setShowAddVersion] = useState(false);
-  const [newVersionName, setNewVersionName] = useState('');
-  const [newVersionAbbr, setNewVersionAbbr] = useState('');
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     loadVersions();
@@ -55,6 +61,40 @@ export function BibleTab() {
   const currentBook = selectedBook ? getBookById(selectedBook) : null;
   const otBooks = BIBLE_BOOKS.filter((b) => b.testament === 'OT');
   const ntBooks = BIBLE_BOOKS.filter((b) => b.testament === 'NT');
+
+  // Scripture mode: reference parsing + suggestions
+  const parsedRef = useMemo(() => {
+    if (searchMode !== 'scripture') return null;
+    return parseReferenceInput(searchInput);
+  }, [searchMode, searchInput]);
+
+  const suggestions = useMemo(() => {
+    if (!parsedRef || parsedRef.phase !== 'book' || !searchInput.trim()) return [];
+    const parts = searchInput.trim().split(/\s+/);
+    // For numbered books like "1 J", use full input
+    if (parts.length >= 1 && /^\d$/.test(parts[0]) && parts.length < 3) {
+      return getBookSuggestions(searchInput.trim());
+    }
+    return getBookSuggestions(parts[0]);
+  }, [parsedRef, searchInput]);
+
+  // Scripture mode: show parsed state as hint
+  const scriptureHint = useMemo(() => {
+    if (!parsedRef) return '';
+    if (parsedRef.book && parsedRef.chapter && parsedRef.verse) {
+      return `${parsedRef.book.name} ${parsedRef.chapter}:${parsedRef.verse}`;
+    }
+    if (parsedRef.book && parsedRef.chapter) {
+      return `${parsedRef.book.name} ${parsedRef.chapter}: ...`;
+    }
+    if (parsedRef.book && parsedRef.phase === 'chapter') {
+      return `${parsedRef.book.name} — enter chapter`;
+    }
+    if (parsedRef.book) {
+      return parsedRef.book.name;
+    }
+    return '';
+  }, [parsedRef]);
 
   const handleSelectBook = useCallback(
     (book: BibleBook) => {
@@ -75,19 +115,6 @@ export function BibleTab() {
     [selectedBook, loadChapter]
   );
 
-  const handleSearch = useCallback(
-    (q: string) => {
-      setSearchQuery(q);
-      if (q.trim().length >= 3) {
-        searchVerses(q);
-        setView('search');
-      } else if (q.trim().length === 0) {
-        clearSearch();
-      }
-    },
-    [searchVerses, clearSearch]
-  );
-
   const toggleVerseSelection = (verseNum: number) => {
     setSelectedVerses((prev) => {
       const next = new Set(prev);
@@ -97,21 +124,192 @@ export function BibleTab() {
     });
   };
 
+  // Unified input change handler
+  const handleInputChange = useCallback(
+    (value: string) => {
+      setSearchInput(value);
+      if (searchMode === 'scripture') {
+        setShowSuggestions(true);
+      } else {
+        // Word search: live search as you type
+        if (value.trim().length >= 3) {
+          searchVerses(value);
+          setView('search');
+        } else if (value.trim().length === 0) {
+          clearSearch();
+          if (view === 'search') setView('books');
+        }
+      }
+    },
+    [searchMode, searchVerses, clearSearch, view]
+  );
+
+  // Scripture mode: keyboard navigation
+  const handleScriptureKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (searchMode !== 'scripture') return;
+
+      const ref = parseReferenceInput(searchInput);
+
+      if (e.key === ' ') {
+        // Space: auto-complete book if in book phase
+        if (ref.phase === 'book' && ref.book && !searchInput.endsWith(' ')) {
+          e.preventDefault();
+          setSearchInput(ref.book.name + ' ');
+          setShowSuggestions(false);
+          return;
+        }
+        // Space after chapter: add colon for verse entry
+        if (ref.phase === 'chapter' && ref.chapter !== null) {
+          e.preventDefault();
+          setSearchInput(`${ref.book!.name} ${ref.chapter}:`);
+          setShowSuggestions(false);
+          return;
+        }
+      }
+
+      if (e.key === 'Enter') {
+        if (ref.book && ref.chapter) {
+          setSelectedBook(ref.book.id);
+          loadChapter(ref.book.id, ref.chapter).then(() => {
+            if (ref.verse) {
+              // Auto go-live with the verse
+              const loadedVerses = useBibleStore.getState().verses;
+              const target = loadedVerses.find((v) => v.verse === ref.verse);
+              if (target) {
+                const bookName = ref.book!.name;
+                const versionAbbr = versions.find((v) => v.id === activeVersionId)?.abbreviation ?? '';
+                const refLabel = `${bookName} ${ref.chapter}:${ref.verse} (${versionAbbr})`;
+                const slides = [{
+                  id: `bible-${target.book}-${target.chapter}-${target.verse}`,
+                  index: 0,
+                  text: `${target.verse} ${target.text}`,
+                  sectionTag: 'scripture',
+                  sectionLabel: refLabel,
+                  playlistItemId: 'bible-live',
+                }];
+                const scene: ResolvedScene = {
+                  background: { type: 'solid', color: '#000000' },
+                  media: null,
+                  lyrics: { ...defaultLyricsConfig, text: slides[0].text, reference: refLabel },
+                  overlay: null,
+                };
+                setSlides(slides);
+                goLive(0, scene);
+              }
+              setSelectedVerses(new Set([ref.verse]));
+            }
+          });
+          setView('verses');
+          setSelectedVerses(new Set());
+          setShowSuggestions(false);
+        } else if (ref.book) {
+          setSelectedBook(ref.book.id);
+          setView('chapters');
+          setShowSuggestions(false);
+        }
+        return;
+      }
+
+      if (e.key === 'Tab' && suggestions.length > 0) {
+        e.preventDefault();
+        setSearchInput(suggestions[0].name + ' ');
+        setShowSuggestions(false);
+      }
+
+      if (e.key === 'Escape') {
+        setShowSuggestions(false);
+      }
+    },
+    [searchMode, searchInput, suggestions, setSelectedBook, loadChapter, versions, activeVersionId, setSlides, goLive]
+  );
+
+  // Word search mode: enter to search
+  const handleWordKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (searchMode !== 'word') return;
+      if (e.key === 'Enter' && searchInput.trim().length >= 2) {
+        searchVerses(searchInput);
+        setView('search');
+      }
+    },
+    [searchMode, searchInput, searchVerses]
+  );
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (searchMode === 'scripture') handleScriptureKeyDown(e);
+      else handleWordKeyDown(e);
+    },
+    [searchMode, handleScriptureKeyDown, handleWordKeyDown]
+  );
+
+  const handleSuggestionClick = useCallback(
+    (book: BibleBook) => {
+      setSearchInput(book.name + ' ');
+      setShowSuggestions(false);
+      inputRef.current?.focus();
+    },
+    []
+  );
+
+  const handleModeSwitch = useCallback(
+    (mode: SearchMode) => {
+      setSearchMode(mode);
+      setSearchInput('');
+      setShowSuggestions(false);
+      if (mode === 'word') clearSearch();
+      inputRef.current?.focus();
+    },
+    [clearSearch]
+  );
+
+  // Import Bible XML
+  const handleImport = useCallback(async () => {
+    const selected = await open({
+      multiple: true,
+      filters: [{ name: 'Bible XML', extensions: ['xml'] }],
+    });
+    if (!selected) return;
+
+    const files = Array.isArray(selected) ? selected : [selected];
+    for (const filePath of files) {
+      try {
+        const xmlContent = await invoke<string>('read_text_file', { path: filePath });
+        const fileName = filePath.split(/[/\\]/).pop() || 'bible.xml';
+        const parsed = parseBibleXml(xmlContent, fileName);
+        const abbr = parsed.versionName
+          .split(/\s+/)
+          .map((w) => w[0])
+          .join('')
+          .toUpperCase()
+          .slice(0, 5);
+        await importBible(fileName, parsed.versionName, abbr, parsed.verses);
+      } catch (e) {
+        console.error('Bible import error:', e);
+        useBibleStore.getState().setImportProgress({
+          fileName: filePath.split(/[/\\]/).pop() || '',
+          versionName: '',
+          totalVerses: 0,
+          importedVerses: 0,
+          status: 'error',
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+  }, [importBible]);
+
   const handleGoLive = useCallback(() => {
     const selected = Array.from(selectedVerses).sort((a, b) => a - b);
     if (selected.length === 0) return;
 
-    const selectedVersesText = verses
-      .filter((v) => selected.includes(v.verse))
-      .map((v) => v);
-
+    const selectedVersesText = verses.filter((v) => selected.includes(v.verse));
     if (selectedVersesText.length === 0) return;
 
     const bookName = currentBook?.name ?? '';
     const versionAbbr = versions.find((v) => v.id === activeVersionId)?.abbreviation ?? '';
     const refLabel = `${bookName} ${selectedChapter}:${selected[0]}${selected.length > 1 ? `-${selected[selected.length - 1]}` : ''} (${versionAbbr})`;
 
-    // Create slides from selected verses
     const slides = selectedVersesText.map((v, i) => ({
       id: `bible-${v.book}-${v.chapter}-${v.verse}`,
       index: i,
@@ -125,7 +323,7 @@ export function BibleTab() {
       const scene: ResolvedScene = {
         background: { type: 'solid', color: '#000000' },
         media: null,
-        lyrics: { ...defaultLyricsConfig, text: slides[0].text },
+        lyrics: { ...defaultLyricsConfig, text: slides[0].text, reference: refLabel },
         overlay: null,
       };
       setSlides(slides);
@@ -158,14 +356,6 @@ export function BibleTab() {
     });
   }, [activePlaylist, selectedVerses, verses, currentBook, selectedChapter, versions, activeVersionId, addItem]);
 
-  const handleAddVersion = async () => {
-    if (!newVersionName.trim() || !newVersionAbbr.trim()) return;
-    await addVersion(newVersionName.trim(), newVersionAbbr.trim().toUpperCase());
-    setNewVersionName('');
-    setNewVersionAbbr('');
-    setShowAddVersion(false);
-  };
-
   const handleSingleVerseGoLive = (verse: BibleVerse) => {
     const bookName = getBookById(verse.book)?.name ?? '';
     const versionAbbr = versions.find((v) => v.id === activeVersionId)?.abbreviation ?? '';
@@ -183,7 +373,7 @@ export function BibleTab() {
     const scene: ResolvedScene = {
       background: { type: 'solid', color: '#000000' },
       media: null,
-      lyrics: { ...defaultLyricsConfig, text: slides[0].text },
+      lyrics: { ...defaultLyricsConfig, text: slides[0].text, reference: refLabel },
       overlay: null,
     };
     setSlides(slides);
@@ -192,12 +382,12 @@ export function BibleTab() {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header: version selector + search */}
-      <div className="px-3 py-2 border-b border-[var(--border)] flex items-center gap-2">
+      {/* Header row 1: version + mode tabs + import */}
+      <div className="px-3 py-1.5 border-b border-[var(--border)] flex items-center gap-2">
         <select
           value={activeVersionId ?? ''}
           onChange={(e) => setActiveVersion(e.target.value)}
-          className="px-2 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+          className="px-2 py-1 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
         >
           {versions.length === 0 && <option value="">No versions</option>}
           {versions.map((v) => (
@@ -207,45 +397,114 @@ export function BibleTab() {
           ))}
         </select>
 
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => handleSearch(e.target.value)}
-          placeholder="Search Bible..."
-          className="flex-1 px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none focus:border-[var(--accent)]"
-        />
+        {/* Search mode toggle */}
+        <div className="flex bg-[var(--bg-tertiary)] rounded overflow-hidden">
+          <button
+            onClick={() => handleModeSwitch('scripture')}
+            className={`px-2.5 py-1 text-[10px] font-medium transition-colors ${
+              searchMode === 'scripture'
+                ? 'bg-[var(--accent)] text-white'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            Scripture
+          </button>
+          <button
+            onClick={() => handleModeSwitch('word')}
+            className={`px-2.5 py-1 text-[10px] font-medium transition-colors ${
+              searchMode === 'word'
+                ? 'bg-[var(--accent)] text-white'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            Word
+          </button>
+        </div>
+
+        <div className="flex-1" />
 
         <button
-          onClick={() => setShowAddVersion(!showAddVersion)}
-          className="px-2 py-1 text-[10px] rounded bg-[var(--bg-tertiary)] hover:bg-[var(--accent)] transition-colors font-medium shrink-0"
+          onClick={handleImport}
+          className="px-2 py-1 text-[10px] rounded bg-[var(--bg-tertiary)] hover:bg-[var(--accent)] hover:text-white transition-colors font-medium shrink-0"
+          title="Import Bible XML files"
         >
-          + Version
+          Import
         </button>
       </div>
 
-      {/* Add version form */}
-      {showAddVersion && (
-        <div className="px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-secondary)] flex items-center gap-2">
+      {/* Header row 2: unified search input */}
+      <div className="px-3 py-1.5 border-b border-[var(--border)] flex items-center gap-2">
+        <div className="relative flex-1">
           <input
+            ref={inputRef}
             type="text"
-            value={newVersionName}
-            onChange={(e) => setNewVersionName(e.target.value)}
-            placeholder="Version name (e.g. King James Version)"
-            className="flex-1 px-2 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+            value={searchInput}
+            onChange={(e) => handleInputChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onFocus={() => searchMode === 'scripture' && setShowSuggestions(true)}
+            onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+            placeholder={
+              searchMode === 'scripture'
+                ? 'Genesis 1:1 or John 3:16'
+                : 'Search words... (e.g. faith, love, "kingdom of God")'
+            }
+            className="w-full px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none focus:border-[var(--accent)]"
           />
-          <input
-            type="text"
-            value={newVersionAbbr}
-            onChange={(e) => setNewVersionAbbr(e.target.value)}
-            placeholder="Abbr (KJV)"
-            className="w-20 px-2 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
-          />
-          <button
-            onClick={handleAddVersion}
-            className="px-3 py-1.5 text-xs rounded bg-[var(--accent)] text-white hover:opacity-90 font-medium"
-          >
-            Add
-          </button>
+
+          {/* Scripture mode: parsed reference hint */}
+          {searchMode === 'scripture' && scriptureHint && searchInput.trim() && (
+            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)]/60 pointer-events-none">
+              {scriptureHint}
+            </span>
+          )}
+
+          {/* Autocomplete dropdown */}
+          {searchMode === 'scripture' && showSuggestions && suggestions.length > 0 && parsedRef?.phase === 'book' && (
+            <div className="absolute top-full left-0 right-0 mt-0.5 bg-[var(--bg-secondary)] border border-[var(--border)] rounded shadow-lg z-50 max-h-40 overflow-y-auto">
+              {suggestions.map((book) => (
+                <button
+                  key={book.id}
+                  className="w-full text-left px-2.5 py-1.5 text-xs hover:bg-[var(--accent)] hover:text-white transition-colors"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleSuggestionClick(book)}
+                >
+                  {book.name}
+                  <span className="ml-2 text-[var(--text-secondary)] text-[10px]">{book.abbreviation}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Import progress bar */}
+      {importProgress && (
+        <div className="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--bg-secondary)]">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] text-[var(--text-secondary)]">
+              {importProgress.status === 'parsing' && `Parsing ${importProgress.fileName}...`}
+              {importProgress.status === 'importing' && `Importing ${importProgress.versionName}...`}
+              {importProgress.status === 'indexing' && 'Building search index...'}
+              {importProgress.status === 'done' && `Imported ${importProgress.versionName} successfully!`}
+              {importProgress.status === 'error' && `Error: ${importProgress.error}`}
+            </span>
+            <span className="text-[10px] text-[var(--text-secondary)]">
+              {importProgress.importedVerses.toLocaleString()} / {importProgress.totalVerses.toLocaleString()}
+            </span>
+          </div>
+          <div className="h-1 bg-[var(--bg-tertiary)] rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                importProgress.status === 'error' ? 'bg-red-500' :
+                importProgress.status === 'done' ? 'bg-green-500' : 'bg-[var(--accent)]'
+              }`}
+              style={{
+                width: importProgress.totalVerses > 0
+                  ? `${(importProgress.importedVerses / importProgress.totalVerses) * 100}%`
+                  : '0%',
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -287,11 +546,16 @@ export function BibleTab() {
         {versions.length === 0 ? (
           <div className="flex items-center justify-center h-full text-[var(--text-secondary)]">
             <div className="text-center px-6">
-              <p className="text-sm mb-2">No Bible versions added</p>
-              <p className="text-xs text-[var(--text-secondary)]/60">
-                Click "+ Version" above to register a Bible version,<br />
-                then import verse data to start browsing.
+              <p className="text-sm mb-2">No Bible versions imported</p>
+              <p className="text-xs text-[var(--text-secondary)]/60 mb-3">
+                Import Bible XML files to get started.
               </p>
+              <button
+                onClick={handleImport}
+                className="px-4 py-2 text-xs rounded bg-[var(--accent)] text-white hover:opacity-90 font-medium"
+              >
+                Import Bible XML
+              </button>
             </div>
           </div>
         ) : view === 'books' ? (
@@ -310,7 +574,7 @@ export function BibleTab() {
         ) : null}
       </div>
 
-      {/* Action bar (when verses selected) */}
+      {/* Action bar */}
       {view === 'verses' && selectedVerses.size > 0 && (
         <div className="px-3 py-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] flex items-center gap-2">
           <span className="text-[10px] text-[var(--text-secondary)]">

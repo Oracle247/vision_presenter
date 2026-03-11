@@ -25,11 +25,17 @@ export class ProjectionRenderer {
     });
 
     this.layerManager = new LayerManager(this.app.stage);
+    // Sync layer coordinate space with actual window size
+    this.layerManager.resize(window.innerWidth, window.innerHeight);
 
     const handleResize = () => {
       if (!this.app) return;
       this.app.renderer.resize(window.innerWidth, window.innerHeight);
       this.layerManager?.resize(window.innerWidth, window.innerHeight);
+      // Re-apply scene to reposition content for new dimensions
+      if (this.currentScene && !this.isBlackout) {
+        this.layerManager?.applyScene(this.currentScene);
+      }
     };
 
     window.addEventListener('resize', handleResize);

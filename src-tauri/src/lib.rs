@@ -14,6 +14,7 @@ pub fn run() {
             commands::display::list_monitors,
             commands::media::import_media_file,
             commands::media::get_app_media_dir,
+            commands::bible::read_text_file,
         ])
         .setup(|app| {
             // Ensure media directory exists

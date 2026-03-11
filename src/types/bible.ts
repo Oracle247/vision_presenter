@@ -32,3 +32,17 @@ export interface BibleReference {
   versionId: string;
   versionAbbr: string;
 }
+
+export interface BibleImportProgress {
+  fileName: string;
+  versionName: string;
+  totalVerses: number;
+  importedVerses: number;
+  status: 'parsing' | 'importing' | 'indexing' | 'done' | 'error';
+  error?: string;
+}
+
+export interface ParsedBibleData {
+  versionName: string;
+  verses: { book: number; chapter: number; verse: number; text: string }[];
+}

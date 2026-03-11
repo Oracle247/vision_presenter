@@ -72,6 +72,140 @@ export const BIBLE_BOOKS: BibleBook[] = [
   { id: 66, name: 'Revelation', abbreviation: 'Rev', testament: 'NT', chapterCount: 22 },
 ];
 
+/** Common abbreviations and aliases mapped to book IDs */
+export const BOOK_ALIASES = new Map<string, number>([
+  // Genesis
+  ['ge', 1], ['gn', 1],
+  // Exodus
+  ['ex', 2],
+  // Leviticus
+  ['le', 3], ['lv', 3],
+  // Numbers
+  ['nu', 4], ['nm', 4], ['nb', 4],
+  // Deuteronomy
+  ['dt', 5],
+  // Joshua
+  ['jos', 6],
+  // Judges
+  ['jdg', 7], ['jg', 7],
+  // Ruth
+  ['ru', 8],
+  // 1 Samuel
+  ['1 sa', 9], ['1sa', 9],
+  // 2 Samuel
+  ['2 sa', 10], ['2sa', 10],
+  // 1 Kings
+  ['1 ki', 11], ['1ki', 11], ['1kgs', 11],
+  // 2 Kings
+  ['2 ki', 12], ['2ki', 12], ['2kgs', 12],
+  // 1 Chronicles
+  ['1 ch', 13], ['1ch', 13], ['1chr', 13],
+  // 2 Chronicles
+  ['2 ch', 14], ['2ch', 14], ['2chr', 14],
+  // Ezra
+  ['ezr', 15],
+  // Nehemiah
+  ['ne', 16],
+  // Esther
+  ['est', 17],
+  // Psalms
+  ['psalm', 19], ['psa', 19],
+  // Proverbs
+  ['pr', 20], ['pro', 20],
+  // Ecclesiastes
+  ['ec', 21],
+  // Song of Solomon
+  ['sos', 22], ['ss', 22], ['sg', 22], ['song', 22],
+  // Isaiah
+  ['is', 23],
+  // Jeremiah
+  ['je', 24],
+  // Lamentations
+  ['la', 25],
+  // Ezekiel
+  ['eze', 26],
+  // Daniel
+  ['da', 27], ['dn', 27],
+  // Hosea
+  ['ho', 28],
+  // Joel
+  ['jl', 29],
+  // Amos
+  ['am', 30],
+  // Obadiah
+  ['ob', 31],
+  // Jonah
+  ['jon', 32], ['jnh', 32],
+  // Micah
+  ['mi', 33],
+  // Nahum
+  ['na', 34],
+  // Habakkuk
+  ['hb', 35],
+  // Zephaniah
+  ['zep', 36], ['zp', 36],
+  // Haggai
+  ['hg', 37],
+  // Zechariah
+  ['zec', 38], ['zc', 38],
+  // Malachi
+  ['ml', 39],
+  // Matthew
+  ['mt', 40], ['mat', 40],
+  // Mark
+  ['mk', 41], ['mr', 41],
+  // Luke
+  ['lk', 42], ['lu', 42],
+  // John
+  ['jn', 43], ['joh', 43],
+  // Acts
+  ['ac', 44],
+  // Romans
+  ['ro', 45],
+  // 1 Corinthians
+  ['1 co', 46], ['1co', 46], ['1cor', 46],
+  // 2 Corinthians
+  ['2 co', 47], ['2co', 47], ['2cor', 47],
+  // Galatians
+  ['ga', 48],
+  // Ephesians
+  ['ep', 49],
+  // Philippians
+  ['php', 50],
+  // Colossians
+  ['co', 51],
+  // 1 Thessalonians
+  ['1 th', 52], ['1th', 52], ['1thess', 52],
+  // 2 Thessalonians
+  ['2 th', 53], ['2th', 53], ['2thess', 53],
+  // 1 Timothy
+  ['1 ti', 54], ['1ti', 54], ['1tim', 54],
+  // 2 Timothy
+  ['2 ti', 55], ['2ti', 55], ['2tim', 55],
+  // Titus
+  ['ti', 56], ['tit', 56],
+  // Philemon
+  ['phm', 57], ['philem', 57],
+  // Hebrews
+  ['he', 58],
+  // James
+  ['jm', 59], ['jam', 59],
+  // 1 Peter
+  ['1 pe', 60], ['1pe', 60], ['1pet', 60],
+  // 2 Peter
+  ['2 pe', 61], ['2pe', 61], ['2pet', 61],
+  // 1 John
+  ['1 jn', 62], ['1jn', 62], ['1john', 62],
+  // 2 John
+  ['2 jn', 63], ['2jn', 63], ['2john', 63],
+  // 3 John
+  ['3 jn', 64], ['3jn', 64], ['3john', 64],
+  // Jude
+  ['jd', 65],
+  // Revelation
+  ['re', 66], ['rv', 66],
+]);
+
 export function getBookById(id: number): BibleBook | undefined {
   return BIBLE_BOOKS.find((b) => b.id === id);
 }
