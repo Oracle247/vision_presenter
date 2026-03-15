@@ -11,13 +11,14 @@ export class MediaLayer {
   async apply(config: MediaConfig | null): Promise<void> {
     this.cleanup();
 
-    if (!config || !config.src || !config.assetId) {
+    if (!config || !config.src) {
       this.container.visible = false;
       return;
     }
     this.container.visible = true;
 
-    const texture = await textureCache.get(config.assetId, config.src);
+    const key = config.assetId || config.src;
+    const texture = await textureCache.get(key, config.src);
     this.sprite = new Sprite(texture);
 
     if (config.opacity !== undefined) {

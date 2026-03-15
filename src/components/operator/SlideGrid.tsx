@@ -1,22 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useMemo } from 'react';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { usePresentationStore } from '../../stores/presentationStore';
+import { useThemeStore } from '../../stores/themeStore';
+import { useLibraryStore } from '../../stores/libraryStore';
 import { ContextMenu } from '../shared/ContextMenu';
 import type { ContextMenuItem } from '../shared/ContextMenu';
-import type { ResolvedScene, LyricsConfig } from '../../types';
-
-const defaultLyricsConfig: LyricsConfig = {
-  text: '',
-  fontFamily: 'Arial',
-  fontSize: 64,
-  color: '#ffffff',
-  align: 'center',
-  lineHeight: 80,
-  dropShadow: true,
-  shadowColor: '#000000',
-  shadowBlur: 6,
-  verticalAlign: 'center',
-  padding: 60,
-};
+import type { ResolvedScene } from '../../types';
 
 export function SlideGrid() {
   const slides = usePresentationStore((s) => s.slides);
@@ -28,28 +17,48 @@ export function SlideGrid() {
   const clearOutput = usePresentationStore((s) => s.clearOutput);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
 
+  const { activeSongThemeId, activeScriptureThemeId, resolveThemeScene, themes } = useThemeStore();
+  const media = useLibraryStore((s) => s.media);
+
+  // Resolve the active theme for slide thumbnails based on content type
+  const isScriptureContent = slides.length > 0 && slides[0]?.sectionTag === 'scripture';
+  const activeThemeId = isScriptureContent
+    ? (activeScriptureThemeId || activeSongThemeId)
+    : (activeSongThemeId || activeScriptureThemeId);
+  const activeTheme = useMemo(
+    () => (activeThemeId ? themes.find((t) => t.id === activeThemeId) : null),
+    [activeThemeId, themes]
+  );
+  const themeBgAsset = useMemo(
+    () => (activeTheme?.backgroundAssetId ? media.find((m) => m.id === activeTheme.backgroundAssetId) : null),
+    [activeTheme?.backgroundAssetId, media]
+  );
+  const themeBgSrc = useMemo(
+    () => (themeBgAsset ? convertFileSrc(themeBgAsset.filePath) : null),
+    [themeBgAsset]
+  );
+
   const handleGoLive = useCallback(
-    (index: number) => {
+    async (index: number) => {
       const slide = slides[index];
       if (!slide) return;
 
-      const scene: ResolvedScene = activeScene
-        ? {
-            ...activeScene,
-            lyrics: activeScene.lyrics
-              ? { ...activeScene.lyrics, text: slide.text }
-              : { ...defaultLyricsConfig, text: slide.text },
-          }
-        : {
-            background: { type: 'solid', color: '#000000' },
-            media: null,
-            lyrics: { ...defaultLyricsConfig, text: slide.text },
-            overlay: null,
-          };
+      let scene: ResolvedScene;
+      if (activeScene) {
+        // Preserve existing theme/background, just update text
+        scene = {
+          ...activeScene,
+          lyrics: activeScene.lyrics
+            ? { ...activeScene.lyrics, text: slide.text }
+            : null,
+        };
+      } else {
+        scene = await resolveThemeScene(activeSongThemeId, slide.text);
+      }
 
       goLive(index, scene);
     },
-    [slides, goLive, activeScene]
+    [slides, goLive, activeScene, activeSongThemeId, resolveThemeScene]
   );
 
   const handleContextMenu = (e: React.MouseEvent, idx: number) => {
@@ -84,20 +93,47 @@ export function SlideGrid() {
           return (
             <div
               key={slide.id}
-              className={`relative aspect-video bg-black rounded-lg overflow-hidden cursor-pointer border-2 transition-all hover:brightness-110 ${
+              className={`relative aspect-video rounded-lg overflow-hidden cursor-pointer border-2 transition-all hover:brightness-110 ${
                 isLive
                   ? 'border-[var(--accent)] shadow-lg shadow-[var(--accent)]/25 ring-1 ring-[var(--accent)]/30'
                   : isPreview
                     ? 'border-blue-500/50'
                     : 'border-[var(--border)] hover:border-[var(--border)]/80'
               }`}
+              style={{ backgroundColor: activeTheme?.backgroundColor || '#000' }}
               onClick={() => setPreviewSlide(idx)}
               onDoubleClick={() => handleGoLive(idx)}
               onContextMenu={(e) => handleContextMenu(e, idx)}
             >
+              {/* Theme background */}
+              {themeBgSrc && (
+                <img
+                  src={themeBgSrc}
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-cover"
+                  loading="lazy"
+                />
+              )}
               {/* Slide content preview */}
-              <div className="absolute inset-0 flex items-center justify-center p-3">
-                <p className="text-white text-[11px] text-center leading-snug line-clamp-4">
+              <div
+                className="absolute inset-0 flex p-3"
+                style={{
+                  alignItems: activeTheme?.verticalAlign === 'top' ? 'flex-start' : activeTheme?.verticalAlign === 'bottom' ? 'flex-end' : 'center',
+                  justifyContent: activeTheme?.textAlign === 'left' ? 'flex-start' : activeTheme?.textAlign === 'right' ? 'flex-end' : 'center',
+                }}
+              >
+                <p
+                  className="leading-snug line-clamp-4"
+                  style={{
+                    fontFamily: activeTheme?.fontFamily || 'Arial',
+                    fontSize: Math.min((activeTheme?.fontSize || 48) * 0.16, 13),
+                    color: activeTheme?.fontColor || '#fff',
+                    textAlign: activeTheme?.textAlign || 'center',
+                    textShadow: activeTheme?.dropShadow
+                      ? `1px 1px ${(activeTheme.shadowBlur || 4) * 0.3}px ${activeTheme.shadowColor || '#000'}`
+                      : 'none',
+                  }}
+                >
                   {slide.text}
                 </p>
               </div>

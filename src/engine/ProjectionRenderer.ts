@@ -22,6 +22,7 @@ export class ProjectionRenderer {
       antialias: true,
       resolution: window.devicePixelRatio || 1,
       autoDensity: true,
+      preference: 'webgl',
     });
 
     this.layerManager = new LayerManager(this.app.stage);

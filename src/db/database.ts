@@ -139,4 +139,30 @@ const migrations = [
       `CREATE VIRTUAL TABLE IF NOT EXISTS bible_search USING fts5(text, version_id UNINDEXED, book_id UNINDEXED, chapter UNINDEXED, verse UNINDEXED)`,
     ],
   },
+  {
+    name: '004_themes',
+    statements: [
+      `CREATE TABLE themes (
+        id            TEXT PRIMARY KEY,
+        name          TEXT NOT NULL,
+        category      TEXT NOT NULL DEFAULT 'general',
+        background_type TEXT NOT NULL DEFAULT 'solid',
+        background_color TEXT DEFAULT '#000000',
+        background_asset_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
+        font_family   TEXT NOT NULL DEFAULT 'Arial',
+        font_size     INTEGER NOT NULL DEFAULT 64,
+        font_color    TEXT NOT NULL DEFAULT '#ffffff',
+        text_align    TEXT NOT NULL DEFAULT 'center',
+        line_height   INTEGER NOT NULL DEFAULT 80,
+        vertical_align TEXT NOT NULL DEFAULT 'center',
+        padding       INTEGER NOT NULL DEFAULT 60,
+        drop_shadow   INTEGER NOT NULL DEFAULT 1,
+        shadow_color  TEXT NOT NULL DEFAULT '#000000',
+        shadow_blur   INTEGER NOT NULL DEFAULT 6,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL
+      )`,
+      `CREATE INDEX idx_themes_category ON themes(category)`,
+    ],
+  },
 ];

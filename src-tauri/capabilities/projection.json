@@ -3,6 +3,14 @@
   "windows": ["projection-*", "floating-preview"],
   "permissions": [
     "core:default",
-    "core:event:default"
+    "core:event:default",
+    "fs:default",
+    {
+      "identifier": "fs:allow-read",
+      "allow": [
+        { "path": "$APPDATA/**" },
+        { "path": "$APPLOCALDATA/**" }
+      ]
+    }
   ]
 }

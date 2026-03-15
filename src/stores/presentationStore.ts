@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { emit } from '@tauri-apps/api/event';
 import { withSync } from './syncMiddleware';
 import { EVENTS } from '../ipc/events';
 import type { ResolvedScene, Slide } from '../types';
@@ -121,3 +122,21 @@ export const usePresentationStore = create<PresentationState>()(
     })
   )
 );
+
+/**
+ * Re-emit current presentation state to all windows.
+ * Call this after opening a new projection window so it receives the current scene.
+ */
+export function resyncProjections(): void {
+  const state = usePresentationStore.getState();
+  emit(EVENTS.PRESENTATION_SYNC, {
+    activeScene: state.activeScene,
+    activeSlideIndex: state.activeSlideIndex,
+    isBlackout: state.isBlackout,
+    isFrozen: state.isFrozen,
+    transitionType: state.transitionType,
+    transitionDuration: state.transitionDuration,
+  }).catch((err) => {
+    console.warn('[resyncProjections] Failed:', err);
+  });
+}

@@ -7,21 +7,8 @@ import { usePlaylistStore } from '../../stores/playlistStore';
 import { BIBLE_BOOKS, getBookById } from '../../data/bibleStructure';
 import { parseBibleXml } from '../../bible/parser/xmlBibleParser';
 import { parseReferenceInput, getBookSuggestions } from '../../bible/reference/referenceParser';
-import type { BibleVerse, BibleBook, LyricsConfig, ResolvedScene } from '../../types';
-
-const defaultLyricsConfig: LyricsConfig = {
-  text: '',
-  fontFamily: 'Arial',
-  fontSize: 64,
-  color: '#ffffff',
-  align: 'center',
-  lineHeight: 80,
-  dropShadow: true,
-  shadowColor: '#000000',
-  shadowBlur: 6,
-  verticalAlign: 'center',
-  padding: 60,
-};
+import { useThemeStore } from '../../stores/themeStore';
+import type { BibleVerse, BibleBook } from '../../types';
 
 type SearchMode = 'scripture' | 'word';
 type BibleView = 'books' | 'chapters' | 'verses' | 'search';
@@ -46,6 +33,7 @@ export function BibleTab() {
 
   const { setSlides, goLive } = usePresentationStore();
   const { addItem, activePlaylist } = usePlaylistStore();
+  const { activeScriptureThemeId, resolveThemeScene } = useThemeStore();
 
   const [view, setView] = useState<BibleView>('books');
   const [searchMode, setSearchMode] = useState<SearchMode>('scripture');
@@ -62,7 +50,6 @@ export function BibleTab() {
   const otBooks = BIBLE_BOOKS.filter((b) => b.testament === 'OT');
   const ntBooks = BIBLE_BOOKS.filter((b) => b.testament === 'NT');
 
-  // Scripture mode: reference parsing + suggestions
   const parsedRef = useMemo(() => {
     if (searchMode !== 'scripture') return null;
     return parseReferenceInput(searchInput);
@@ -71,14 +58,12 @@ export function BibleTab() {
   const suggestions = useMemo(() => {
     if (!parsedRef || parsedRef.phase !== 'book' || !searchInput.trim()) return [];
     const parts = searchInput.trim().split(/\s+/);
-    // For numbered books like "1 J", use full input
     if (parts.length >= 1 && /^\d$/.test(parts[0]) && parts.length < 3) {
       return getBookSuggestions(searchInput.trim());
     }
     return getBookSuggestions(parts[0]);
   }, [parsedRef, searchInput]);
 
-  // Scripture mode: show parsed state as hint
   const scriptureHint = useMemo(() => {
     if (!parsedRef) return '';
     if (parsedRef.book && parsedRef.chapter && parsedRef.verse) {
@@ -124,14 +109,12 @@ export function BibleTab() {
     });
   };
 
-  // Unified input change handler
   const handleInputChange = useCallback(
     (value: string) => {
       setSearchInput(value);
       if (searchMode === 'scripture') {
         setShowSuggestions(true);
       } else {
-        // Word search: live search as you type
         if (value.trim().length >= 3) {
           searchVerses(value);
           setView('search');
@@ -144,7 +127,6 @@ export function BibleTab() {
     [searchMode, searchVerses, clearSearch, view]
   );
 
-  // Scripture mode: keyboard navigation
   const handleScriptureKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (searchMode !== 'scripture') return;
@@ -152,14 +134,12 @@ export function BibleTab() {
       const ref = parseReferenceInput(searchInput);
 
       if (e.key === ' ') {
-        // Space: auto-complete book if in book phase
         if (ref.phase === 'book' && ref.book && !searchInput.endsWith(' ')) {
           e.preventDefault();
           setSearchInput(ref.book.name + ' ');
           setShowSuggestions(false);
           return;
         }
-        // Space after chapter: add colon for verse entry
         if (ref.phase === 'chapter' && ref.chapter !== null) {
           e.preventDefault();
           setSearchInput(`${ref.book!.name} ${ref.chapter}:`);
@@ -173,7 +153,6 @@ export function BibleTab() {
           setSelectedBook(ref.book.id);
           loadChapter(ref.book.id, ref.chapter).then(() => {
             if (ref.verse) {
-              // Auto go-live with the verse
               const loadedVerses = useBibleStore.getState().verses;
               const target = loadedVerses.find((v) => v.verse === ref.verse);
               if (target) {
@@ -188,14 +167,10 @@ export function BibleTab() {
                   sectionLabel: refLabel,
                   playlistItemId: 'bible-live',
                 }];
-                const scene: ResolvedScene = {
-                  background: { type: 'solid', color: '#000000' },
-                  media: null,
-                  lyrics: { ...defaultLyricsConfig, text: slides[0].text, reference: refLabel },
-                  overlay: null,
-                };
-                setSlides(slides);
-                goLive(0, scene);
+                resolveThemeScene(activeScriptureThemeId, slides[0].text, refLabel).then((scene) => {
+                  setSlides(slides);
+                  goLive(0, scene);
+                });
               }
               setSelectedVerses(new Set([ref.verse]));
             }
@@ -221,10 +196,9 @@ export function BibleTab() {
         setShowSuggestions(false);
       }
     },
-    [searchMode, searchInput, suggestions, setSelectedBook, loadChapter, versions, activeVersionId, setSlides, goLive]
+    [searchMode, searchInput, suggestions, setSelectedBook, loadChapter, versions, activeVersionId, setSlides, goLive, activeScriptureThemeId, resolveThemeScene]
   );
 
-  // Word search mode: enter to search
   const handleWordKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (searchMode !== 'word') return;
@@ -264,7 +238,6 @@ export function BibleTab() {
     [clearSearch]
   );
 
-  // Import Bible XML
   const handleImport = useCallback(async () => {
     const selected = await open({
       multiple: true,
@@ -320,16 +293,12 @@ export function BibleTab() {
     }));
 
     if (slides.length > 0) {
-      const scene: ResolvedScene = {
-        background: { type: 'solid', color: '#000000' },
-        media: null,
-        lyrics: { ...defaultLyricsConfig, text: slides[0].text, reference: refLabel },
-        overlay: null,
-      };
-      setSlides(slides);
-      goLive(0, scene);
+      resolveThemeScene(activeScriptureThemeId, slides[0].text, refLabel).then((scene) => {
+        setSlides(slides);
+        goLive(0, scene);
+      });
     }
-  }, [selectedVerses, verses, currentBook, selectedChapter, versions, activeVersionId, setSlides, goLive]);
+  }, [selectedVerses, verses, currentBook, selectedChapter, versions, activeVersionId, setSlides, goLive, activeScriptureThemeId, resolveThemeScene]);
 
   const handleAddToPlaylist = useCallback(async () => {
     if (!activePlaylist || selectedVerses.size === 0) return;
@@ -356,7 +325,7 @@ export function BibleTab() {
     });
   }, [activePlaylist, selectedVerses, verses, currentBook, selectedChapter, versions, activeVersionId, addItem]);
 
-  const handleSingleVerseGoLive = (verse: BibleVerse) => {
+  const handleSingleVerseGoLive = async (verse: BibleVerse) => {
     const bookName = getBookById(verse.book)?.name ?? '';
     const versionAbbr = versions.find((v) => v.id === activeVersionId)?.abbreviation ?? '';
     const refLabel = `${bookName} ${verse.chapter}:${verse.verse} (${versionAbbr})`;
@@ -370,233 +339,216 @@ export function BibleTab() {
       playlistItemId: 'bible-live',
     }];
 
-    const scene: ResolvedScene = {
-      background: { type: 'solid', color: '#000000' },
-      media: null,
-      lyrics: { ...defaultLyricsConfig, text: slides[0].text, reference: refLabel },
-      overlay: null,
-    };
+    const scene = await resolveThemeScene(activeScriptureThemeId, slides[0].text, refLabel);
     setSlides(slides);
     goLive(0, scene);
   };
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header row 1: version + mode tabs + import */}
-      <div className="px-3 py-1.5 border-b border-[var(--border)] flex items-center gap-2">
-        <select
-          value={activeVersionId ?? ''}
-          onChange={(e) => setActiveVersion(e.target.value)}
-          className="px-2 py-1 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
-        >
-          {versions.length === 0 && <option value="">No versions</option>}
-          {versions.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.abbreviation}
-            </option>
-          ))}
-        </select>
-
-        {/* Search mode toggle */}
-        <div className="flex bg-[var(--bg-tertiary)] rounded overflow-hidden">
-          <button
-            onClick={() => handleModeSwitch('scripture')}
-            className={`px-2.5 py-1 text-[10px] font-medium transition-colors ${
-              searchMode === 'scripture'
-                ? 'bg-[var(--accent)] text-white'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            Scripture
-          </button>
-          <button
-            onClick={() => handleModeSwitch('word')}
-            className={`px-2.5 py-1 text-[10px] font-medium transition-colors ${
-              searchMode === 'word'
-                ? 'bg-[var(--accent)] text-white'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            Word
-          </button>
-        </div>
-
-        <div className="flex-1" />
-
-        <button
-          onClick={handleImport}
-          className="px-2 py-1 text-[10px] rounded bg-[var(--bg-tertiary)] hover:bg-[var(--accent)] hover:text-white transition-colors font-medium shrink-0"
-          title="Import Bible XML files"
-        >
-          Import
-        </button>
-      </div>
-
-      {/* Header row 2: unified search input */}
-      <div className="px-3 py-1.5 border-b border-[var(--border)] flex items-center gap-2">
-        <div className="relative flex-1">
-          <input
-            ref={inputRef}
-            type="text"
-            value={searchInput}
-            onChange={(e) => handleInputChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onFocus={() => searchMode === 'scripture' && setShowSuggestions(true)}
-            onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-            placeholder={
-              searchMode === 'scripture'
-                ? 'Genesis 1:1 or John 3:16'
-                : 'Search words... (e.g. faith, love, "kingdom of God")'
-            }
-            className="w-full px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none focus:border-[var(--accent)]"
-          />
-
-          {/* Scripture mode: parsed reference hint */}
-          {searchMode === 'scripture' && scriptureHint && searchInput.trim() && (
-            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)]/60 pointer-events-none">
-              {scriptureHint}
-            </span>
-          )}
-
-          {/* Autocomplete dropdown */}
-          {searchMode === 'scripture' && showSuggestions && suggestions.length > 0 && parsedRef?.phase === 'book' && (
-            <div className="absolute top-full left-0 right-0 mt-0.5 bg-[var(--bg-secondary)] border border-[var(--border)] rounded shadow-lg z-50 max-h-40 overflow-y-auto">
-              {suggestions.map((book) => (
-                <button
-                  key={book.id}
-                  className="w-full text-left px-2.5 py-1.5 text-xs hover:bg-[var(--accent)] hover:text-white transition-colors"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => handleSuggestionClick(book)}
-                >
-                  {book.name}
-                  <span className="ml-2 text-[var(--text-secondary)] text-[10px]">{book.abbreviation}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Import progress bar */}
-      {importProgress && (
-        <div className="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--bg-secondary)]">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] text-[var(--text-secondary)]">
-              {importProgress.status === 'parsing' && `Parsing ${importProgress.fileName}...`}
-              {importProgress.status === 'importing' && `Importing ${importProgress.versionName}...`}
-              {importProgress.status === 'indexing' && 'Building search index...'}
-              {importProgress.status === 'done' && `Imported ${importProgress.versionName} successfully!`}
-              {importProgress.status === 'error' && `Error: ${importProgress.error}`}
-            </span>
-            <span className="text-[10px] text-[var(--text-secondary)]">
-              {importProgress.importedVerses.toLocaleString()} / {importProgress.totalVerses.toLocaleString()}
-            </span>
-          </div>
-          <div className="h-1 bg-[var(--bg-tertiary)] rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all ${
-                importProgress.status === 'error' ? 'bg-red-500' :
-                importProgress.status === 'done' ? 'bg-green-500' : 'bg-[var(--accent)]'
-              }`}
-              style={{
-                width: importProgress.totalVerses > 0
-                  ? `${(importProgress.importedVerses / importProgress.totalVerses) * 100}%`
-                  : '0%',
-              }}
+    <div className="flex h-full">
+      {/* Left controls */}
+      <div className="w-48 shrink-0 flex flex-col border-r border-[var(--border)] bg-[var(--bg-secondary)]/50">
+        {/* Search input (first for better UX) */}
+        <div className="px-3 py-2 border-b border-[var(--border)]">
+          <label className="text-[9px] text-[var(--text-secondary)] uppercase tracking-wider block mb-1">Search</label>
+          <div className="relative">
+            <input
+              ref={inputRef}
+              type="text"
+              value={searchInput}
+              onChange={(e) => handleInputChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onFocus={() => searchMode === 'scripture' && setShowSuggestions(true)}
+              onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+              placeholder={searchMode === 'scripture' ? 'John 3:16' : 'Search...'}
+              className="w-full px-2 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none focus:border-[var(--accent)]"
             />
+
+            {searchMode === 'scripture' && scriptureHint && searchInput.trim() && (
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[8px] text-[var(--text-secondary)]/60 pointer-events-none truncate max-w-[60%]">
+                {scriptureHint}
+              </span>
+            )}
+
+            {searchMode === 'scripture' && showSuggestions && suggestions.length > 0 && parsedRef?.phase === 'book' && (
+              <div className="absolute top-full left-0 right-0 mt-0.5 bg-[var(--bg-secondary)] border border-[var(--border)] rounded shadow-lg z-50 max-h-32 overflow-y-auto">
+                {suggestions.map((book) => (
+                  <button
+                    key={book.id}
+                    className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--accent)] hover:text-white transition-colors"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSuggestionClick(book)}
+                  >
+                    {book.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      )}
 
-      {/* Breadcrumb navigation */}
-      <div className="px-3 py-1.5 border-b border-[var(--border)]/50 flex items-center gap-1 text-[10px]">
-        <button
-          onClick={() => { setView('books'); setSelectedVerses(new Set()); }}
-          className={`hover:text-[var(--accent)] transition-colors ${view === 'books' ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-secondary)]'}`}
-        >
-          Books
-        </button>
-        {currentBook && (
-          <>
-            <span className="text-[var(--text-secondary)]">/</span>
+        {/* Translation selector */}
+        <div className="px-3 py-2 border-b border-[var(--border)]">
+          <label className="text-[9px] text-[var(--text-secondary)] uppercase tracking-wider block mb-1">Translation</label>
+          <select
+            value={activeVersionId ?? ''}
+            onChange={(e) => setActiveVersion(e.target.value)}
+            className="w-full px-2 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+          >
+            {versions.length === 0 && <option value="">No versions</option>}
+            {versions.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.abbreviation}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Ref / Word mode toggle */}
+        <div className="px-3 py-2 border-b border-[var(--border)]">
+          <label className="text-[9px] text-[var(--text-secondary)] uppercase tracking-wider block mb-1">Mode</label>
+          <div className="flex bg-[var(--bg-tertiary)] rounded overflow-hidden">
+            <button
+              onClick={() => handleModeSwitch('scripture')}
+              className={`flex-1 px-2 py-1.5 text-[10px] font-medium transition-colors ${
+                searchMode === 'scripture'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Ref
+            </button>
+            <button
+              onClick={() => handleModeSwitch('word')}
+              className={`flex-1 px-2 py-1.5 text-[10px] font-medium transition-colors ${
+                searchMode === 'word'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Word
+            </button>
+          </div>
+        </div>
+
+        {/* Breadcrumb navigation */}
+        <div className="px-3 py-2 flex flex-col gap-0.5 text-[10px] flex-1">
+          <button
+            onClick={() => { setView('books'); setSelectedVerses(new Set()); }}
+            className={`text-left hover:text-[var(--accent)] transition-colors ${view === 'books' ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-secondary)]'}`}
+          >
+            All Books
+          </button>
+          {currentBook && (
             <button
               onClick={() => { setView('chapters'); setSelectedVerses(new Set()); }}
-              className={`hover:text-[var(--accent)] transition-colors ${view === 'chapters' ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-secondary)]'}`}
+              className={`text-left hover:text-[var(--accent)] transition-colors pl-2 ${view === 'chapters' ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-secondary)]'}`}
             >
               {currentBook.name}
             </button>
-          </>
-        )}
-        {selectedChapter !== null && (
-          <>
-            <span className="text-[var(--text-secondary)]">/</span>
-            <span className="text-[var(--accent)] font-medium">Chapter {selectedChapter}</span>
-          </>
-        )}
-        {view === 'search' && (
-          <>
-            <span className="text-[var(--text-secondary)]">/</span>
-            <span className="text-[var(--accent)] font-medium">Search Results</span>
-          </>
-        )}
-      </div>
-
-      {/* Content area */}
-      <div className="flex-1 overflow-y-auto">
-        {versions.length === 0 ? (
-          <div className="flex items-center justify-center h-full text-[var(--text-secondary)]">
-            <div className="text-center px-6">
-              <p className="text-sm mb-2">No Bible versions imported</p>
-              <p className="text-xs text-[var(--text-secondary)]/60 mb-3">
-                Import Bible XML files to get started.
-              </p>
-              <button
-                onClick={handleImport}
-                className="px-4 py-2 text-xs rounded bg-[var(--accent)] text-white hover:opacity-90 font-medium"
-              >
-                Import Bible XML
-              </button>
-            </div>
-          </div>
-        ) : view === 'books' ? (
-          <BookGrid otBooks={otBooks} ntBooks={ntBooks} onSelect={handleSelectBook} />
-        ) : view === 'chapters' && currentBook ? (
-          <ChapterGrid book={currentBook} onSelect={handleSelectChapter} />
-        ) : view === 'verses' ? (
-          <VerseList
-            verses={verses}
-            selected={selectedVerses}
-            onToggle={toggleVerseSelection}
-            onDoubleClick={handleSingleVerseGoLive}
-          />
-        ) : view === 'search' ? (
-          <SearchResults results={searchResults} onGoLive={handleSingleVerseGoLive} />
-        ) : null}
-      </div>
-
-      {/* Action bar */}
-      {view === 'verses' && selectedVerses.size > 0 && (
-        <div className="px-3 py-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] flex items-center gap-2">
-          <span className="text-[10px] text-[var(--text-secondary)]">
-            {selectedVerses.size} verse{selectedVerses.size > 1 ? 's' : ''} selected
-          </span>
-          <div className="flex-1" />
-          {activePlaylist && (
-            <button
-              onClick={handleAddToPlaylist}
-              className="px-2.5 py-1 text-[10px] rounded bg-[var(--bg-tertiary)] hover:bg-[var(--accent)] transition-colors font-medium"
-            >
-              + Playlist
-            </button>
           )}
+          {selectedChapter !== null && (
+            <span className="text-[var(--accent)] font-medium pl-4">Ch. {selectedChapter}</span>
+          )}
+          {view === 'search' && (
+            <span className="text-[var(--accent)] font-medium pl-2">Search Results</span>
+          )}
+        </div>
+
+        {/* Import button */}
+        <div className="px-3 py-2 border-t border-[var(--border)]">
           <button
-            onClick={handleGoLive}
-            className="px-3 py-1 text-[10px] rounded bg-[var(--accent)] text-white hover:opacity-90 font-medium"
+            onClick={handleImport}
+            className="w-full px-2 py-1.5 text-[10px] rounded bg-[var(--bg-tertiary)] hover:bg-[var(--accent)] hover:text-white transition-colors font-medium"
           >
-            Go Live
+            Import Bible
           </button>
         </div>
-      )}
+
+        {/* Import progress */}
+        {importProgress && (
+          <div className="px-3 py-2 border-t border-[var(--border)]">
+            <span className="text-[9px] text-[var(--text-secondary)] block mb-1">
+              {importProgress.status === 'parsing' && 'Parsing...'}
+              {importProgress.status === 'importing' && 'Importing...'}
+              {importProgress.status === 'indexing' && 'Indexing...'}
+              {importProgress.status === 'done' && 'Done!'}
+              {importProgress.status === 'error' && 'Error'}
+            </span>
+            <div className="h-1 bg-[var(--bg-tertiary)] rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  importProgress.status === 'error' ? 'bg-red-500' :
+                  importProgress.status === 'done' ? 'bg-green-500' : 'bg-[var(--accent)]'
+                }`}
+                style={{
+                  width: importProgress.totalVerses > 0
+                    ? `${(importProgress.importedVerses / importProgress.totalVerses) * 100}%`
+                    : '0%',
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Right content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex-1 overflow-y-auto">
+          {versions.length === 0 ? (
+            <div className="flex items-center justify-center h-full text-[var(--text-secondary)]">
+              <div className="text-center px-6">
+                <p className="text-sm mb-2">No Bible versions imported</p>
+                <p className="text-xs text-[var(--text-secondary)]/60 mb-3">
+                  Import Bible XML files to get started.
+                </p>
+                <button
+                  onClick={handleImport}
+                  className="px-4 py-2 text-xs rounded bg-[var(--accent)] text-white hover:opacity-90 font-medium"
+                >
+                  Import Bible XML
+                </button>
+              </div>
+            </div>
+          ) : view === 'books' ? (
+            <BookGrid otBooks={otBooks} ntBooks={ntBooks} onSelect={handleSelectBook} />
+          ) : view === 'chapters' && currentBook ? (
+            <ChapterGrid book={currentBook} onSelect={handleSelectChapter} />
+          ) : view === 'verses' ? (
+            <VerseList
+              verses={verses}
+              selected={selectedVerses}
+              onToggle={toggleVerseSelection}
+              onDoubleClick={handleSingleVerseGoLive}
+            />
+          ) : view === 'search' ? (
+            <SearchResults results={searchResults} onGoLive={handleSingleVerseGoLive} />
+          ) : null}
+        </div>
+
+        {view === 'verses' && selectedVerses.size > 0 && (
+          <div className="px-3 py-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] flex items-center gap-2">
+            <span className="text-[10px] text-[var(--text-secondary)]">
+              {selectedVerses.size} verse{selectedVerses.size > 1 ? 's' : ''} selected
+            </span>
+            <div className="flex-1" />
+            {activePlaylist && (
+              <button
+                onClick={handleAddToPlaylist}
+                className="px-2.5 py-1 text-[10px] rounded bg-[var(--bg-tertiary)] hover:bg-[var(--accent)] transition-colors font-medium"
+              >
+                + Playlist
+              </button>
+            )}
+            <button
+              onClick={handleGoLive}
+              className="px-3 py-1 text-[10px] rounded bg-[var(--accent)] text-white hover:opacity-90 font-medium"
+            >
+              Go Live
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

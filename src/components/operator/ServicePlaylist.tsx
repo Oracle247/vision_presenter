@@ -2,24 +2,11 @@ import { useState, useCallback } from 'react';
 import { usePlaylistStore } from '../../stores/playlistStore';
 import { usePresentationStore } from '../../stores/presentationStore';
 import { useLibraryStore } from '../../stores/libraryStore';
+import { useThemeStore } from '../../stores/themeStore';
 import { generateSlides } from '../../utils/lyricParser';
 import { ContextMenu } from '../shared/ContextMenu';
 import type { ContextMenuItem } from '../shared/ContextMenu';
-import type { PlaylistItem, ResolvedScene, LyricsConfig } from '../../types';
-
-const defaultLyricsConfig: LyricsConfig = {
-  text: '',
-  fontFamily: 'Arial',
-  fontSize: 64,
-  color: '#ffffff',
-  align: 'center',
-  lineHeight: 80,
-  dropShadow: true,
-  shadowColor: '#000000',
-  shadowBlur: 6,
-  verticalAlign: 'center',
-  padding: 60,
-};
+import type { PlaylistItem } from '../../types';
 
 interface ServicePlaylistProps {
   onEditSong?: (songId: string) => void;
@@ -30,6 +17,7 @@ export function ServicePlaylist({ onEditSong }: ServicePlaylistProps) {
     usePlaylistStore();
   const songs = useLibraryStore((s) => s.songs);
   const { setSlides, goLive, activePlaylistItemId, setActivePlaylistItem } = usePresentationStore();
+  const { activeSongThemeId, activeScriptureThemeId, resolveThemeScene } = useThemeStore();
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [showAddSong, setShowAddSong] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
@@ -86,21 +74,17 @@ export function ServicePlaylist({ onEditSong }: ServicePlaylistProps) {
   );
 
   const handleGoLive = useCallback(
-    (item: PlaylistItem) => {
+    async (item: PlaylistItem) => {
       handleSelectItem(item);
       const slides = getSlidesForItem(item);
       if (slides.length > 0) {
-        const scene: ResolvedScene = {
-          background: { type: 'solid', color: '#000000' },
-          media: null,
-          lyrics: { ...defaultLyricsConfig, text: slides[0].text },
-          overlay: null,
-        };
+        const themeId = item.itemType === 'scripture' ? activeScriptureThemeId : activeSongThemeId;
+        const scene = await resolveThemeScene(themeId, slides[0].text);
         setSlides(slides);
         goLive(0, scene);
       }
     },
-    [handleSelectItem, getSlidesForItem, setSlides, goLive]
+    [handleSelectItem, getSlidesForItem, setSlides, goLive, activeSongThemeId, activeScriptureThemeId, resolveThemeScene]
   );
 
   const handleItemContextMenu = (e: React.MouseEvent, item: PlaylistItem) => {

@@ -19,3 +19,4 @@ export type {
 export type { Slide } from './slide';
 export type { MonitorInfo, DisplayAssignment } from './display';
 export type { BibleVersion, BibleBook, BibleVerse, BibleReference, BibleImportProgress, ParsedBibleData } from './bible';
+export type { Theme, ThemeCategory } from './theme';

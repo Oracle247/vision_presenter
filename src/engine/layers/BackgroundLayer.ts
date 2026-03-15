@@ -24,6 +24,20 @@ export class BackgroundLayer {
       this.videoElement.loop = true;
       this.videoElement.muted = true;
       this.videoElement.playsInline = true;
+      this.videoElement.autoplay = true;
+
+      // Wait until video has enough data to display a frame
+      await new Promise<void>((resolve) => {
+        const vid = this.videoElement!;
+        if (vid.readyState >= 3) {
+          resolve();
+        } else {
+          vid.addEventListener('canplay', () => resolve(), { once: true });
+          vid.addEventListener('error', () => resolve(), { once: true });
+          setTimeout(resolve, 5000);
+        }
+        vid.load();
+      });
 
       await this.videoElement.play().catch((err) => {
         console.warn('[BackgroundLayer] Video autoplay failed:', err);
@@ -32,11 +46,18 @@ export class BackgroundLayer {
       const videoSource = new VideoSource({
         resource: this.videoElement,
         autoPlay: true,
+        autoGarbageCollect: false,
       });
       const texture = new Texture({ source: videoSource });
       this.sprite = new Sprite(texture);
-    } else if (config.type === 'image' && config.src && config.assetId) {
-      const texture = await textureCache.get(config.assetId, config.src);
+
+      // Re-fit once video dimensions are known
+      const vid = this.videoElement;
+      const refit = () => { if (this.sprite) this.coverFit(this.sprite); };
+      vid.addEventListener('playing', refit, { once: true });
+    } else if (config.type === 'image' && config.src) {
+      const key = config.assetId || config.src;
+      const texture = await textureCache.get(key, config.src);
       this.sprite = new Sprite(texture);
     } else {
       // Solid color
@@ -79,7 +100,6 @@ export class BackgroundLayer {
     }
     if (this.sprite) {
       this.container.removeChild(this.sprite);
-      // Don't destroy cached textures; only destroy video textures
       this.sprite = null;
     }
   }

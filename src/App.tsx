@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Toolbar } from "./components/operator/Toolbar";
 import { ServicePlaylist } from "./components/operator/ServicePlaylist";
 import { SlideGrid } from "./components/operator/SlideGrid";
@@ -7,24 +7,46 @@ import { ResourcePanel } from "./components/operator/ResourcePanel";
 import { SongEditor } from "./components/operator/SongEditor";
 import { DisplayManager } from "./components/operator/DisplayManager";
 import { CountdownControl } from "./components/operator/CountdownControl";
+import { ThemeEditorModal } from "./components/operator/ThemeEditorModal";
+import { ResizeHandle } from "./components/shared/ResizeHandle";
 import { useLibraryStore } from "./stores/libraryStore";
 import { usePlaylistStore } from "./stores/playlistStore";
 import { useBibleStore } from "./stores/bibleStore";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { createDefaultScenes } from "./db/sceneRepository";
+import { createDefaultThemes } from "./db/themeRepository";
+import { useThemeStore } from "./stores/themeStore";
 import { closeAllProjectionWindows } from "./ipc/windowManager";
+import type { Theme, ThemeCategory } from "./types";
 
-type ModalView = "none" | "song-editor" | "display-manager";
+type ModalView = "none" | "song-editor" | "display-manager" | "theme-editor";
 
 export default function App() {
   const [modalView, setModalView] = useState<ModalView>("none");
   const [editSongId, setEditSongId] = useState<string | null>(null);
+  const [editTheme, setEditTheme] = useState<{ theme?: Theme; category?: ThemeCategory; backgroundAssetId?: string } | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+
+  // Resizable panel sizes
+  const [leftWidth, setLeftWidth] = useState(224);
+  const [rightWidth, setRightWidth] = useState(288);
+  const [bottomHeight, setBottomHeight] = useState(280);
+
+  const handleLeftResize = useCallback((delta: number) => {
+    setLeftWidth((w) => Math.max(160, Math.min(400, w + delta)));
+  }, []);
+  const handleRightResize = useCallback((delta: number) => {
+    setRightWidth((w) => Math.max(220, Math.min(450, w - delta)));
+  }, []);
+  const handleBottomResize = useCallback((delta: number) => {
+    setBottomHeight((h) => Math.max(150, Math.min(500, h - delta)));
+  }, []);
   const loadSongs = useLibraryStore((s) => s.loadSongs);
   const loadMedia = useLibraryStore((s) => s.loadMedia);
   const loadPlaylists = usePlaylistStore((s) => s.loadPlaylists);
   const loadVersions = useBibleStore((s) => s.loadVersions);
+  const loadThemes = useThemeStore((s) => s.loadThemes);
 
   useKeyboardShortcuts();
 
@@ -50,6 +72,9 @@ export default function App() {
         console.log("[App] Playlists loaded");
         await loadVersions();
         console.log("[App] Bible versions loaded");
+        await createDefaultThemes();
+        await loadThemes();
+        console.log("[App] Themes loaded");
         setReady(true);
       } catch (err) {
         console.error("[App] Init failed:", err);
@@ -61,7 +86,7 @@ export default function App() {
     return () => {
       closeAllProjectionWindows();
     };
-  }, [loadSongs, loadMedia, loadPlaylists, loadVersions]);
+  }, [loadSongs, loadMedia, loadPlaylists, loadVersions, loadThemes]);
 
   const handleEditSong = (songId: string) => {
     setEditSongId(songId);
@@ -71,6 +96,16 @@ export default function App() {
   const handleCloseSongEditor = () => {
     setModalView("none");
     setEditSongId(null);
+  };
+
+  const handleOpenThemeEditor = useCallback((opts?: { theme?: Theme; category?: ThemeCategory; backgroundAssetId?: string }) => {
+    setEditTheme(opts ?? null);
+    setModalView("theme-editor");
+  }, []);
+
+  const handleCloseThemeEditor = () => {
+    setModalView("none");
+    setEditTheme(null);
   };
 
   if (initError) {
@@ -202,31 +237,35 @@ export default function App() {
       />
 
       {/* Main content area — EasyWorship-style layout */}
-      <div className="flex flex-1 min-h-0">
-        {/* Left: Service Playlist */}
-        <div className="w-56 shrink-0 border-r border-[var(--border)] flex flex-col bg-[var(--bg-secondary)]/50">
-          <ServicePlaylist onEditSong={handleEditSong} />
-        </div>
+      <div className="flex flex-col flex-1 min-h-0">
+        {/* Top row: Playlist | Slides | Preview */}
+        <div className="flex flex-1 min-h-0">
+          {/* Left: Service Playlist */}
+          <div style={{ width: leftWidth }} className="shrink-0 flex flex-col bg-[var(--bg-secondary)]/50">
+            <ServicePlaylist onEditSong={handleEditSong} />
+          </div>
+          <ResizeHandle direction="horizontal" onResize={handleLeftResize} />
 
-        {/* Center: Split vertically — Slides on top, Resource tabs on bottom */}
-        <div className="flex-1 min-w-0 flex flex-col">
-          {/* Top: Slide Grid / Preview */}
-          <div className="flex-1 min-h-0 flex flex-col border-b border-[var(--border)]">
+          {/* Center: Slide Grid */}
+          <div className="flex-1 min-w-0 flex flex-col">
             <SlideGrid />
           </div>
 
-          {/* Bottom: Resource Panel (Songs / Media / Bible tabs) */}
-          <div className="h-[280px] shrink-0">
-            <ResourcePanel onEditSong={handleEditSong} />
+          <ResizeHandle direction="horizontal" onResize={handleRightResize} />
+          {/* Right: Output Preview + Timer */}
+          <div style={{ width: rightWidth }} className="shrink-0 flex flex-col">
+            <OutputPreview />
+            <div className="border-t border-[var(--border)]">
+              <CountdownControl />
+            </div>
           </div>
         </div>
 
-        {/* Right: Output Preview + Timer */}
-        <div className="w-72 shrink-0 border-l border-[var(--border)] flex flex-col">
-          <OutputPreview />
-          <div className="border-t border-[var(--border)]">
-            <CountdownControl />
-          </div>
+        <ResizeHandle direction="vertical" onResize={handleBottomResize} />
+
+        {/* Bottom: Resource Panel (Songs / Media / Bible / Themes) — full width */}
+        <div style={{ height: bottomHeight }} className="shrink-0">
+          <ResourcePanel onEditSong={handleEditSong} onOpenThemeEditor={handleOpenThemeEditor} />
         </div>
       </div>
 
@@ -236,6 +275,14 @@ export default function App() {
       )}
       {modalView === "display-manager" && (
         <DisplayManager onClose={() => setModalView("none")} />
+      )}
+      {modalView === "theme-editor" && (
+        <ThemeEditorModal
+          onClose={handleCloseThemeEditor}
+          editTheme={editTheme?.theme}
+          defaultCategory={editTheme?.category}
+          defaultBackgroundAssetId={editTheme?.backgroundAssetId}
+        />
       )}
     </div>
   );

@@ -27,8 +27,13 @@ export class LayerManager {
   }
 
   async applyScene(scene: ResolvedScene): Promise<void> {
-    await this.backgroundLayer.apply(scene.background);
-    await this.mediaLayer.apply(scene.media);
+    // Apply each layer independently so one failure doesn't block others
+    await this.backgroundLayer.apply(scene.background).catch((err) => {
+      console.warn('[LayerManager] Background layer error:', err);
+    });
+    await this.mediaLayer.apply(scene.media).catch((err) => {
+      console.warn('[LayerManager] Media layer error:', err);
+    });
     this.lyricsLayer.apply(scene.lyrics);
     this.overlayLayer.apply(scene.overlay);
   }

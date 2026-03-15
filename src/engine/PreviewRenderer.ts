@@ -19,6 +19,7 @@ export class PreviewRenderer {
       backgroundColor: 0x000000,
       antialias: true,
       resolution: 1,
+      preference: 'webgl',
     });
 
     // Layers work in 1920x1080 coordinate space.

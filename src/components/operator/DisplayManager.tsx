@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDisplayStore } from '../../stores/displayStore';
 import { openProjectionWindow, closeProjectionWindow } from '../../ipc/windowManager';
+import { resyncProjections } from '../../stores/presentationStore';
 import { getAllScenes } from '../../db/sceneRepository';
 import type { SceneTemplate } from '../../types';
 
@@ -31,6 +32,7 @@ export function DisplayManager({ onClose }: DisplayManagerProps) {
       try {
         await openProjectionWindow(monitorIndex);
         setActiveOutputs((prev) => new Set(prev).add(monitorIndex));
+        setTimeout(() => resyncProjections(), 500);
       } catch (err) {
         console.error('[DisplayManager] Failed to open projection:', err);
       }

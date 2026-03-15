@@ -2,22 +2,8 @@ import { useState, useCallback } from 'react';
 import { useLibraryStore } from '../../stores/libraryStore';
 import { usePlaylistStore } from '../../stores/playlistStore';
 import { usePresentationStore } from '../../stores/presentationStore';
+import { useThemeStore } from '../../stores/themeStore';
 import { generateSlides } from '../../utils/lyricParser';
-import type { ResolvedScene, LyricsConfig } from '../../types';
-
-const defaultLyricsConfig: LyricsConfig = {
-  text: '',
-  fontFamily: 'Arial',
-  fontSize: 64,
-  color: '#ffffff',
-  align: 'center',
-  lineHeight: 80,
-  dropShadow: true,
-  shadowColor: '#000000',
-  shadowBlur: 6,
-  verticalAlign: 'center',
-  padding: 60,
-};
 
 interface SongTabProps {
   onEditSong: (songId: string) => void;
@@ -29,6 +15,7 @@ export function SongTab({ onEditSong }: SongTabProps) {
   const addItem = usePlaylistStore((s) => s.addItem);
   const activePlaylist = usePlaylistStore((s) => s.activePlaylist);
   const { setSlides, goLive, setActivePlaylistItem } = usePresentationStore();
+  const { activeSongThemeId, resolveThemeScene } = useThemeStore();
   const [search, setSearch] = useState('');
 
   const handleSearch = useCallback(
@@ -49,40 +36,41 @@ export function SongTab({ onEditSong }: SongTabProps) {
   );
 
   const handleGoLive = useCallback(
-    (songId: string) => {
+    async (songId: string) => {
       const song = songs.find((s) => s.id === songId);
       if (!song) return;
       const slides = generateSlides(song.rawLyrics, null, `quick-${song.id}`);
       if (slides.length > 0) {
-        const scene: ResolvedScene = {
-          background: { type: 'solid', color: '#000000' },
-          media: null,
-          lyrics: { ...defaultLyricsConfig, text: slides[0].text },
-          overlay: null,
-        };
+        const scene = await resolveThemeScene(activeSongThemeId, slides[0].text);
         setSlides(slides);
         setActivePlaylistItem(null);
         goLive(0, scene);
       }
     },
-    [songs, setSlides, goLive, setActivePlaylistItem]
+    [songs, setSlides, goLive, setActivePlaylistItem, activeSongThemeId, resolveThemeScene]
   );
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Search bar */}
-      <div className="px-3 py-2 border-b border-[var(--border)] flex gap-2">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => handleSearch(e.target.value)}
-          placeholder="Search songs..."
-          className="flex-1 px-2.5 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none focus:border-[var(--accent)]"
-        />
+    <div className="flex h-full">
+      {/* Left controls */}
+      <div className="w-48 shrink-0 flex flex-col border-r border-[var(--border)] bg-[var(--bg-secondary)]/50">
+        <div className="px-3 py-2 border-b border-[var(--border)]">
+          <label className="text-[9px] text-[var(--text-secondary)] uppercase tracking-wider block mb-1">Search</label>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => handleSearch(e.target.value)}
+            placeholder="Search songs..."
+            className="w-full px-2 py-1.5 text-xs bg-[var(--bg-primary)] border border-[var(--border)] rounded text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none focus:border-[var(--accent)]"
+          />
+        </div>
+        <div className="px-3 py-2 text-[10px] text-[var(--text-secondary)]">
+          {songs.length} song{songs.length !== 1 ? 's' : ''}
+        </div>
       </div>
 
-      {/* Song list */}
-      <div className="flex-1 overflow-y-auto">
+      {/* Right: song grid */}
+      <div className="flex-1 min-w-0 overflow-y-auto">
         {songs.length === 0 ? (
           <div className="flex items-center justify-center h-full text-[var(--text-secondary)]">
             <p className="text-xs">No songs yet. Click "New Song" to add one.</p>

@@ -1,4 +1,4 @@
-export type MediaType = 'image' | 'video' | 'background';
+export type MediaType = 'image' | 'video';
 
 export interface MediaAsset {
   id: string;
